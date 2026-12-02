@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
       headers: { Authorization: `Bearer ${secret("PAYSTACK_SECRET_KEY")}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         amount: String(amountKes * 100), currency: "KES", email, reference,
-        callback_url: callback.toString(), channels: ["card", "mobile_money"],
+        callback_url: callback.toString(), channels: ["card"],
       }),
     });
     const result = await paystack.json();

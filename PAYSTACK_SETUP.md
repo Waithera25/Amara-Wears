@@ -11,7 +11,7 @@ This branch adds Paystack hosted checkout for ready-to-wear purchases and 50% cu
 6. Deploy the website containing the updated HTML. If running Docker, `Dockerfile` serves `index-local.html`. Test both shopping and custom orders, completed, cancelled, and failed payments, and check the paid status in Supabase. Do not fulfill an order solely because a customer returned from checkout.
 
 ## Production
-After fully verifying test transactions and payment amounts, replace the test secret with the **live** Paystack secret in Supabase Secrets, configure Paystack's **live webhook**, and redeploy. Confirm that Paystack is activated, M-Pesa/cards are enabled in your Paystack account, and your I&M settlement account is verified.
+After fully verifying test transactions and payment amounts, replace the test secret with the **live** Paystack secret in Supabase Secrets, configure Paystack's **live webhook**, and redeploy. Confirm that Paystack is activated, card payments are enabled in your Paystack account (mobile money is excluded from checkout), and your I&M settlement account is verified.
 
 ## Technical notes
 - The backend calculates totals from `katawa_catalog` and `katawa_custom_prices`, not browser amounts. Delivery costs KES 250 in Nairobi / KES 400 elsewhere, waived when subtotal > KES 10,000.
