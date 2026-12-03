@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
     if (event.event !== "charge.success") return new Response("ok", { status: 200 });
     const reference = String(event.data?.reference ?? "");
     const result = await verifyAndSettle(reference);
-    if (result !== "paid") return new Response("Payment not yet verified", { status: 503 });
+    if (result !== "paid" && result !== "partially_paid") return new Response("Payment not yet verified", { status: 503 });
     return new Response("ok", { status: 200 });
   } catch (error) {
     console.error("paystack-webhook error:", error);

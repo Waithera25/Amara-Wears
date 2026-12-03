@@ -37,7 +37,7 @@ export function textField(value: unknown, label: string, max = 500): string {
 }
 
 // Never accept an amount, price, order status, or user ID from the browser.
-export async function verifyAndSettle(reference: string): Promise<"paid" | "pending"> {
+export async function verifyAndSettle(reference: string): Promise<"paid" | "partially_paid" | "pending"> {
   if (!/^KW[RC]-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(reference)) {
     throw new Error("Invalid payment reference.");
   }
@@ -49,6 +49,7 @@ export async function verifyAndSettle(reference: string): Promise<"paid" | "pend
   if (!order) throw new Error("Payment reference not found.");
 
   if (order.payment_status === "paid") return "paid";
+  if (order.payment_status === "partially_paid") return "partially_paid";
 
   const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${secret("PAYSTACK_SECRET_KEY")}` },
@@ -61,17 +62,23 @@ export async function verifyAndSettle(reference: string): Promise<"paid" | "pend
   }
   if (tx.status !== "success") return "pending";
 
-  const expectedAmount = Number(table === "orders" ? order.total : order.deposit_amount) * 100;
+  const flexible = order.payment_amount_kes != null;
+  const requestedKes = Number(flexible ? order.payment_amount_kes : table === "orders" ? order.total : order.deposit_amount);
+  const expectedAmount = requestedKes * 100;
   if (tx.currency !== "KES" || tx.amount !== expectedAmount ||
       String(tx.customer?.email ?? "").trim().toLowerCase() !== order.customer_email) {
     console.error("Payment amount, currency, or email mismatch", reference);
     throw new Error("Payment details do not match this order.");
   }
+  const totalKes = Number(table === "orders" ? order.total : order.order_total_kes);
+  const partial = flexible && requestedKes < totalKes;
+  const paymentStatus = partial ? "partially_paid" : "paid";
+  const update = { payment_status: paymentStatus, status: partial ? "deposit_paid" : "paid", ...(flexible ? { amount_paid_kes: requestedKes } : {}) };
   const { error } = await db.from(table)
-    .update({ payment_status: "paid", status: "paid" })
+    .update(update)
     .eq("id", order.id)
     .eq("payment_reference", reference)
-    .neq("payment_status", "paid");
+    .neq("payment_status", "paid").neq("payment_status", "partially_paid");
   if (error) throw error;
-  return "paid";
+  return paymentStatus;
 }

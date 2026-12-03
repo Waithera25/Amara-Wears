@@ -1,6 +1,6 @@
 # KATAWA Paystack integration (test first)
 
-This branch adds Paystack hosted checkout for ready-to-wear purchases and 50% custom-order deposits. The service-side **Paystack API secret** is never placed in HTML/GitHub. Both guest and authenticated customers can pay. Paystack sends settlements to the nominated I&M account configured in your own Paystack Dashboard; this repository does **not** contain bank details.
+This branch adds Paystack hosted checkout for ready-to-wear purchases and flexible custom-order deposits. The service-side **Paystack API secret** is never placed in HTML/GitHub. Both guest and authenticated customers can pay. Paystack sends settlements to the nominated I&M account configured in your own Paystack Dashboard; this repository does **not** contain bank details.
 
 ## Prerequisites
 1. Make sure Paystack has approved your Kenya Starter Business account and saved your I&M personal bank settlement account.
@@ -8,7 +8,7 @@ This branch adds Paystack hosted checkout for ready-to-wear purchases and 50% cu
 3. Supabase Dashboard → Edge Functions → Secrets: set `PAYSTACK_SECRET_KEY` to the **test** secret key from Paystack, and `KATAWA_SITE_URL` to your actual HTTPS site URL (for example `https://katawa.kamalitamara.me/`). Do not paste keys into code or chat. The Supabase Functions runtime supplies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` when available; confirm they are set in your environment.
 4. Deploy `paystack-init`, `paystack-confirm`, `paystack-webhook` Edge Functions with **JWT verification disabled** (they implement their own request/payment validation). Supabase CLI example: `npx supabase functions deploy paystack-init --no-verify-jwt`; repeat for the other two functions.
 5. In Paystack Dashboard → Settings → API Keys & Webhooks, configure the **test webhook URL** as `https://<your-project-ref>.supabase.co/functions/v1/paystack-webhook`. Never configure a webhook secret unless you also set the matching `PAYSTACK_WEBHOOK_SECRET` in Supabase Secrets. The code supports Paystack's documented `x-paystack-signature` fallback signature. Test webhook delivery.
-6. Deploy the website containing the updated HTML. If running Docker, `Dockerfile` serves `index-local.html`. Test both shopping and custom orders, completed, cancelled, and failed payments, and check the paid status in Supabase. Do not fulfill an order solely because a customer returned from checkout.
+6. Deploy the website containing the updated HTML. If running Docker, `Dockerfile` serves `index-local.html`. Test both shopping and custom orders (full and flexible deposits), completed, cancelled, and failed payments, and check the paid status in Supabase. Do not fulfill an order solely because a customer returned from checkout.
 
 ## Production
 After fully verifying test transactions and payment amounts, replace the test secret with the **live** Paystack secret in Supabase Secrets, configure Paystack's **live webhook**, and redeploy. Confirm that Paystack is activated, M-Pesa/cards are enabled in your Paystack account, and your I&M settlement account is verified.
@@ -26,3 +26,6 @@ After fully verifying test transactions and payment amounts, replace the test se
 - In Supabase Dashboard → Edge Functions, delete deployed `mpesa-stk-push` and `mpesa-callback` after confirming nothing still calls them. Repository deletions do not remove deployed Edge Functions.
 - In Supabase Dashboard → Edge Functions → Secrets, retire the Daraja-only secrets such as `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_TOKEN`, `MPESA_ENVIRONMENT`, `MPESA_TRANSACTION_TYPE` only if no other applications rely on them.
 - Leave any `payments` table or historic records intact for accounting/reconciliation; only remove old infrastructure, not transaction history.
+
+## Flexible deposits
+Customers choose full payment or a whole-KES deposit (minimum KES 3, maximum order total). Custom orders suggest 50% by default. The backend calculates the total and verifies the chosen payment separately. New orders store payment_amount_kes, amount_paid_kes, balance_due_kes and (custom orders) order_total_kes. Partial payments use partially_paid/deposit_paid; remaining balances are due on collection or delivery, not collected automatically. Existing Paystack references retain compatibility.

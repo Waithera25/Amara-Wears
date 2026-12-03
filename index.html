@@ -1395,7 +1395,7 @@
       <button class="close" style="position:absolute;top:15px;right:15px" onclick="closeCheckout()">×</button>
       <h2>Checkout</h2>
       <p>Tell us where to deliver and how we should reach you.</p>
-      <select class="input" id="deliveryLocation">
+      <select class="input" id="deliveryLocation" onchange="updatePaymentChoice('ready')">
         <option value="Nairobi" data-fee="250">Nairobi — KES 250 delivery</option>
         <option value="Outside Nairobi" data-fee="400">Outside Nairobi — KES 400 delivery</option>
       </select>
@@ -1410,6 +1410,19 @@
         <input class="input" type="text" id="orderContactValue" placeholder="Number or email">
       </div>
       <input class="input" type="email" id="orderEmail" placeholder="Email for payment receipt" required>
+      <div class="deposit-box" style="margin:12px 0">
+        <label class="field-label" for="readyPaymentMode">How much would you like to pay?</label>
+        <select class="input" id="readyPaymentMode" onchange="updatePaymentChoice('ready')">
+          <option value="full" selected>Pay full amount</option>
+          <option value="custom">Pay a deposit of my choice</option>
+        </select>
+        <label for="readyPaymentAmount" id="readyPaymentLabel" hidden>Deposit amount (KES)</label>
+        <input class="input" id="readyPaymentAmount" type="number" min="3" step="1" inputmode="numeric" placeholder="Enter amount (KES)" oninput="updatePaymentChoice('ready')" hidden style="display:none">
+        <div class="deposit-total"><span>Order total</span><span id="readyPaymentTotal">KES 0</span></div>
+        <div class="deposit-total"><span>Pay now</span><span id="readyPayNow">KES 0</span></div>
+        <div class="deposit-total"><span>Balance remaining</span><span id="readyBalance">KES 0</span></div>
+        <p style="font-size:.8rem;margin:8px 0">The remaining balance is due on collection or delivery. Minimum payment KES 3.</p>
+      </div>
        <p style="font-size:0.8rem;margin:8px 0">Secure payment by Paystack — M-Pesa or card</p>
       <button class="btn btn-primary" style="width:100%" onclick="submitCheckout()">Place Order</button>
     </div>
@@ -1492,9 +1505,18 @@
 
       <textarea class="input" id="coNotes" rows="3" placeholder="Anything else we should know — style reference, occasion, deadline..."></textarea>
 
-      <div class="deposit-box" id="depositBox">
-        <div>A 50% deposit confirms your order; the balance is due on collection/delivery.</div>
-        <div class="deposit-total"><span>Deposit due now</span><span id="depositAmount">Select a garment</span></div>
+      <div class="deposit-box" style="margin:12px 0">
+        <label class="field-label" for="customPaymentMode">How much would you like to pay?</label>
+        <select class="input" id="customPaymentMode" onchange="updatePaymentChoice('custom')">
+          <option value="full">Pay full amount</option>
+          <option value="custom" selected>Pay a deposit of my choice</option>
+        </select>
+        <label for="customPaymentAmount" id="customPaymentLabel">Deposit amount (KES)</label>
+        <input class="input" id="customPaymentAmount" type="number" min="3" step="1" inputmode="numeric" placeholder="Enter amount (KES)" oninput="updatePaymentChoice('custom')">
+        <div class="deposit-total"><span>Order total</span><span id="customPaymentTotal">KES 0</span></div>
+        <div class="deposit-total"><span>Pay now</span><span id="customPayNow">KES 0</span></div>
+        <div class="deposit-total"><span>Balance remaining</span><span id="customBalance">KES 0</span></div>
+        <p style="font-size:.8rem;margin:8px 0">The remaining balance is due on collection or delivery. Minimum payment KES 3.</p>
       </div>
 
       <div class="field-label">How should we reach you?</div>
@@ -1510,9 +1532,9 @@
       </div>
 
       <input class="input" type="email" id="coEmail" placeholder="Email for payment receipt" required>
-       <p style="font-size:0.8rem;margin:8px 0">Pay the 50% deposit securely by M-Pesa or card (Paystack)</p>
+       <p style="font-size:0.8rem;margin:8px 0">Pay your selected amount securely by M-Pesa or card (Paystack)</p>
 
-      <button class="btn btn-primary" style="width:100%" onclick="submitCustomOrder()">Submit &amp; Pay 50% Deposit</button>
+      <button class="btn btn-primary" style="width:100%" onclick="submitCustomOrder()">Submit &amp; Pay</button>
     </div>
   </div>
 
@@ -1595,7 +1617,7 @@
           <div class="dashboard-row">
             <div><strong>${formatDashboardDate(order.created_at)}</strong><small>${itemCount} item${itemCount === 1 ? "" : "s"}</small></div>
             <div><strong>${itemCount} item${itemCount === 1 ? "" : "s"}</strong></div>
-            <div><strong>KES ${Number(order.total || 0).toLocaleString()}</strong></div>
+            <div><strong>KES ${Number(order.total || 0).toLocaleString()}</strong>${order.balance_due_kes != null ? `<small>Paid: KES ${Number(order.amount_paid_kes || 0).toLocaleString()} · Balance: KES ${Number(order.balance_due_kes).toLocaleString()}</small>` : ""}</div>
             <div>${escapeChatHtml(order.status || "Pending")}</div>
           </div>
         `;
@@ -1614,7 +1636,7 @@
         return `
           <div class="dashboard-row">
             <div><strong>${escapeChatHtml(order.garment || "Custom order")}</strong><small>${formatDashboardDate(order.created_at)}</small></div>
-            <div><strong>KES ${Number(order.deposit_amount || 0).toLocaleString()}</strong><small>Deposit</small></div>
+            <div><strong>KES ${Number(order.order_total_kes ?? order.deposit_amount ?? 0).toLocaleString()}</strong>${order.balance_due_kes != null ? `<small>Paid: KES ${Number(order.amount_paid_kes || 0).toLocaleString()} · Balance: KES ${Number(order.balance_due_kes).toLocaleString()}</small>` : "<small>Deposit</small>"}</div>
             <div>${escapeChatHtml(order.status || "Pending")}</div>
             <div>${withinEditWindow ? '<span class="edit-note">Edit available</span>' : ""}</div>
           </div>
@@ -1632,8 +1654,8 @@
       document.getElementById("overlay").classList.add("show");
 
       const [ordersResult, customOrdersResult] = await Promise.all([
-        supabaseClient.from("orders").select("items, total, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false }),
-        supabaseClient.from("custom_orders").select("garment, deposit_amount, status, created_at").eq("user_id", user.id).order("created_at", { ascending: false })
+        supabaseClient.from("orders").select("items, total, status, created_at, amount_paid_kes, balance_due_kes").eq("user_id", user.id).order("created_at", { ascending: false }),
+        supabaseClient.from("custom_orders").select("garment, deposit_amount, status, created_at, order_total_kes, amount_paid_kes, balance_due_kes").eq("user_id", user.id).order("created_at", { ascending: false })
       ]);
 
       if (ordersResult.error) {
@@ -1940,6 +1962,7 @@
         return;
       }
       closeCart();
+      updatePaymentChoice("ready");
       document.getElementById("checkoutModal").classList.add("show");
       document.getElementById("overlay").classList.add("show");
     }
@@ -1947,6 +1970,45 @@
     function closeCheckout() {
       document.getElementById("checkoutModal").classList.remove("show");
       document.getElementById("overlay").classList.remove("show");
+    }
+
+    function orderTotalForPayment(kind) {
+      if (kind === "custom") {
+        const select = document.getElementById("coGarment");
+        return Number(select.options[select.selectedIndex]?.dataset.price || 0);
+      }
+      const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      if (!subtotal) return 0;
+      const location = document.getElementById("deliveryLocation").value;
+      return subtotal + (subtotal > 10000 ? 0 : location === "Nairobi" ? 250 : 400);
+    }
+
+    function updatePaymentChoice(kind) {
+      const total = orderTotalForPayment(kind);
+      const mode = document.getElementById(kind + "PaymentMode").value;
+      const input = document.getElementById(kind + "PaymentAmount");
+      const isDeposit = mode === "custom";
+      input.hidden = !isDeposit;
+      input.style.display = isDeposit ? "" : "none";
+      document.getElementById(kind + "PaymentLabel").hidden = !isDeposit;
+      input.max = String(total);
+      const amount = isDeposit ? Number(input.value) : total;
+      const valid = Number.isSafeInteger(amount) && amount >= 3 && amount <= total;
+      const money = n => "KES " + n.toLocaleString();
+      document.getElementById(kind + "PaymentTotal").textContent = money(total);
+      document.getElementById(kind + "PayNow").textContent = valid ? money(amount) : "Enter a valid amount";
+      document.getElementById(kind + "Balance").textContent = valid ? money(total - amount) : "—";
+    }
+
+    function selectedPayment(kind) {
+      const total = orderTotalForPayment(kind);
+      const mode = document.getElementById(kind + "PaymentMode").value;
+      const amount = mode === "full" ? total : Number(document.getElementById(kind + "PaymentAmount").value);
+      if (!Number.isSafeInteger(amount) || amount < 3 || amount > total) {
+        showToast("Enter a whole-KES amount from 3 up to your order total.");
+        return null;
+      }
+      return { payment_mode: mode, payment_amount_kes: amount };
     }
 
     // Paystack initialization is server-side. Never embed a secret key or trust browser prices.
@@ -1982,8 +2044,10 @@
       if (!email || !document.getElementById("orderEmail").checkValidity()) {
         return showToast("Enter a valid email address for your receipt");
       }
+      const payment = selectedPayment("ready");
+      if (!payment) return;
       await beginPaystackPayment({
-        kind: "ready", email, delivery_location: deliveryLocation, delivery_address: deliveryAddress,
+        ...payment, kind: "ready", email, delivery_location: deliveryLocation, delivery_address: deliveryAddress,
         contact_method: contactMethod, contact_value: contactValue,
         items: cart.map(item => ({ id: item.id, size: item.size, qty: item.qty }))
       });
@@ -2000,13 +2064,12 @@
         const { data, error } = await supabaseClient.functions.invoke("paystack-confirm", {
           body: { reference }
         });
-        if (error || data?.status !== "paid") {
+        if (error || !["paid", "partially_paid"].includes(data?.status)) {
           alert("Payment is still unconfirmed. Please check your Paystack receipt or contact Katawa before placing another order.");
           return;
         }
-        cart = [];
-        updateCartUI();
-        alert("Payment confirmed! Thank you for shopping at KATAWA WEAR.");
+        if (reference.startsWith("KWR-")) { cart = []; updateCartUI(); }
+        alert(data.status === "partially_paid" ? "Deposit confirmed! Your remaining balance is due on collection or delivery." : "Payment confirmed! Thank you for shopping at KATAWA WEAR.");
       } catch (error) {
         console.error("Verification error:", error);
         alert("We couldn't confirm the payment yet. Check your receipt before retrying.");
@@ -2074,6 +2137,7 @@
     /* ============= CUSTOM ORDER ============= */
 
     function openCustomOrder() {
+      updatePaymentChoice("custom");
       document.getElementById("customOrderModal").classList.add("show");
       document.getElementById("overlay").classList.add("show");
     }
@@ -2087,15 +2151,8 @@
       const select = document.getElementById("coGarment");
       const opt = select.options[select.selectedIndex];
       const price = Number(opt.dataset.price || 0);
-      const el = document.getElementById("depositAmount");
-
-      if (!price) {
-        el.textContent = "Select a garment";
-        return;
-      }
-
-      const deposit = Math.round(price * 0.5);
-      el.textContent = `KES ${deposit.toLocaleString()} of KES ${price.toLocaleString()}`;
+      document.getElementById("customPaymentAmount").value = price ? String(Math.round(price * 0.5)) : "";
+      updatePaymentChoice("custom");
     }
 
     async function submitCustomOrder() {
@@ -2111,8 +2168,10 @@
       if (!email || !document.getElementById("coEmail").checkValidity()) {
         return showToast("Enter a valid email address for your receipt");
       }
+      const payment = selectedPayment("custom");
+      if (!payment) return;
       await beginPaystackPayment({
-        kind: "custom", garment, email,
+        ...payment, kind: "custom", garment, email,
         bust, waist, hips,
         color_fabric: document.getElementById("coColor").value.trim(),
         crotch_length: document.getElementById("coCrotch").value.trim(),
@@ -2197,11 +2256,11 @@
         },
         {
           text: "custom prices deposit pay balance collection delivery",
-          answer: "Custom-order prices are KES 5,200 for a two-piece set, KES 2,900 for a midi skirt, KES 3,400 for a long skirt, KES 2,200 for a top, and KES 4,600 for a dress. A 50% deposit confirms the order; the balance is due on collection or delivery."
+          answer: "Custom-order prices are KES 5,200 for a two-piece set, KES 2,900 for a midi skirt, KES 3,400 for a long skirt, KES 2,200 for a top, and KES 4,600 for a dress. Pay the full amount or choose your own deposit; the balance is due on collection or delivery."
         },
         {
           text: "payment pay M-Pesa card deposit checkout",
-          answer: "Checkout securely using Paystack with M-Pesa or card. Enter a receipt email and delivery contact information. Custom orders require a 50% deposit."
+          answer: "Checkout securely using Paystack with M-Pesa or card. Enter a receipt email and delivery contact information. You can pay in full or choose your own deposit."
         },
         {
           text: "returns refund exchange policy delivery returns",

@@ -7,6 +7,19 @@ function optional(value: unknown, max = 500): string {
   return v;
 }
 
+// The selected payment is bounded by the server-calculated order total.
+function paymentAmount(body: any, total: number, legacyAmount: number): number {
+  let amount: number;
+  if (body.payment_mode === undefined) amount = legacyAmount;
+  else if (body.payment_mode === "full") amount = total;
+  else if (body.payment_mode === "custom" && typeof body.payment_amount_kes === "number") amount = body.payment_amount_kes;
+  else throw new Error("Invalid payment selection.");
+  if (!Number.isSafeInteger(amount) || amount < 3 || amount > total) {
+    throw new Error("Invalid payment amount. Choose a whole-KES amount from 3 up to the order total.");
+  }
+  return amount;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
@@ -64,12 +77,13 @@ Deno.serve(async (req: Request) => {
       const location = textField(body.delivery_location, "delivery location", 30);
       if (!["Nairobi", "Outside Nairobi"].includes(location)) throw new Error("Invalid delivery location.");
       const deliveryFee = subtotal > 10000 ? 0 : (location === "Nairobi" ? 250 : 400);
-      amountKes = subtotal + deliveryFee;
+      const totalKes = subtotal + deliveryFee;
+      amountKes = paymentAmount(body, totalKes, totalKes);
       const { data, error } = await db.from("orders").insert({
         user_id: userId, items: verifiedItems, subtotal,
         delivery_location: location,
         delivery_address: textField(body.delivery_address, "delivery address", 500),
-        delivery_fee: deliveryFee, total: amountKes, contact_method: contactMethod,
+        delivery_fee: deliveryFee, total: totalKes, payment_amount_kes: amountKes, amount_paid_kes: 0, contact_method: contactMethod,
         contact_value: contactValue, customer_email: email,
         payment_provider: "paystack", payment_status: "pending",
         payment_reference: reference, status: "payment_pending",
@@ -83,7 +97,8 @@ Deno.serve(async (req: Request) => {
         .select("price_kes,active").eq("garment", garment).maybeSingle();
       if (rateError) throw rateError;
       if (!rate?.active) throw new Error("That garment is unavailable.");
-      amountKes = Math.round(rate.price_kes * 0.5);
+      const totalKes = rate.price_kes;
+      amountKes = paymentAmount(body, totalKes, Math.round(totalKes * 0.5));
       const { data, error } = await db.from("custom_orders").insert({
         user_id: userId, garment,
         color_fabric: optional(body.color_fabric, 300),
@@ -94,7 +109,7 @@ Deno.serve(async (req: Request) => {
         height: optional(body.height, 40),
         shoulder: optional(body.shoulder, 40),
         notes: optional(body.notes, 1000),
-        deposit_amount: amountKes, contact_method: contactMethod,
+        deposit_amount: amountKes, order_total_kes: totalKes, payment_amount_kes: amountKes, amount_paid_kes: 0, contact_method: contactMethod,
         contact_value: contactValue, customer_email: email,
         payment_provider: "paystack", payment_status: "pending",
         payment_reference: reference, status: "payment_pending",
